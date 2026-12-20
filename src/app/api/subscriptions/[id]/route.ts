@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { auth } from "@/lib/auth";
+import { licenceOptionProblem } from "@/lib/subscription-terms";
 
 export async function GET(
   request: NextRequest,
@@ -82,6 +83,9 @@ export async function PUT(
       billingFrequency,
     } = body;
 
+    if (billingFrequency !== undefined && !["MONTHLY", "ANNUAL"].includes(billingFrequency)) {
+      return NextResponse.json({ error: "billingFrequency must be MONTHLY or ANNUAL" }, { status: 400 });
+    }
     if (termType !== undefined && !["MONTHLY", "ANNUAL", "THREE_YEAR"].includes(termType)) {
       return NextResponse.json(
         { error: "termType must be MONTHLY, ANNUAL or THREE_YEAR" },
@@ -92,6 +96,11 @@ export async function PUT(
     const subscription = await prisma.$transaction(async (tx) => {
       const before = await tx.subscription.findUnique({ where: { id } });
       if (!before) throw new Error("Subscription not found");
+      const optionProblem = licenceOptionProblem(
+        termType ?? before.termType,
+        billingFrequency ?? before.billingFrequency
+      );
+      if (optionProblem) throw new Error(optionProblem);
 
       const updated = await tx.subscription.update({
         where: { id },
@@ -122,6 +131,9 @@ export async function PUT(
       if (termType !== undefined && termType !== before.termType) {
         corrections.push(`term ${before.termType} → ${termType}`);
       }
+      if (billingFrequency !== undefined && billingFrequency !== before.billingFrequency) {
+        corrections.push(`billing ${before.billingFrequency} → ${billingFrequency}`);
+      }
       if (renewalDate !== undefined && ymd(new Date(renewalDate)) !== ymd(before.renewalDate)) {
         corrections.push(`renewal date ${ymd(before.renewalDate)} → ${ymd(new Date(renewalDate))}`);
       }
@@ -146,6 +158,10 @@ export async function PUT(
     return NextResponse.json(subscription);
   } catch (error) {
     console.error("Error updating subscription:", error);
+    const message = error instanceof Error ? error.message : "";
+    if (message === "Subscription not found" || message.startsWith("A month-to-month")) {
+      return NextResponse.json({ error: message }, { status: 400 });
+    }
     return NextResponse.json(
       { error: "Failed to update subscription" },
       { status: 500 }

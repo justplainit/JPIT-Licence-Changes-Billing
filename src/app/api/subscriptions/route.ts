@@ -3,7 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { auth } from "@/lib/auth";
 import { SubscriptionStatus, TermType } from "@/generated/prisma";
 import { calculate7DayWindow, getNextRenewalDate } from "@/lib/billing-calculations";
-import { datePart, renewalDateProblem } from "@/lib/subscription-terms";
+import { datePart, renewalDateProblem, licenceOptionProblem } from "@/lib/subscription-terms";
 
 export async function GET(request: NextRequest) {
   try {
@@ -74,6 +74,8 @@ export async function POST(request: NextRequest) {
         { status: 400 }
       );
     }
+    const optionProblem = licenceOptionProblem(termType, billingFrequency || "MONTHLY");
+    if (optionProblem) return NextResponse.json({ error: optionProblem }, { status: 400 });
 
     // A chosen renewal date (e.g. end date aligned to the calendar month, so
     // it renews on the 1st) replaces the anniversary; it may shorten the

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { auth } from "@/lib/auth";
+import { annualBillingWarning } from "@/lib/subscription-terms";
 import { ChangeType } from "@/generated/prisma";
 import {
   calculateProRata,
@@ -246,9 +247,10 @@ export async function POST(request: NextRequest) {
           await tx.amendmentQueueItem.create({
             data: {
               customerId: subscription.customerId,
-              description: updatedAddTask
+              description: (updatedAddTask
                 ? `SEND ONE-TIME PRO-RATA INVOICE to ${subscription.customer.name}: ${additionalSeats} ${subscription.product.name} seat${additionalSeats !== 1 ? "s" : ""} added ${changeDateObj.toISOString().split("T")[0]} (the "Add to repeating invoice" task now has ${newSeatCount} seats)`
-                : `Update repeating invoice: ${subscription.product.name} from ${previousSeatCount} to ${newSeatCount} seats`,
+                : `Update repeating invoice: ${subscription.product.name} from ${previousSeatCount} to ${newSeatCount} seats`
+              ) + annualBillingWarning(subscription.billingFrequency).join("\n"),
               productName: subscription.product.name,
               newMonthlyAmount: pricePerSeat * newSeatCount,
               newSeatCount,

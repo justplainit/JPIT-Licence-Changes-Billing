@@ -4,7 +4,17 @@ import { useState, useEffect, useCallback } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { dayBefore, formatYmd, renewalDateFor, type TermType } from "@/lib/subscription-terms";
+import {
+  dayBefore,
+  formatYmd,
+  LICENCE_OPTIONS,
+  licenceOptionLabel,
+  licenceOptionValue,
+  nextRenewalOnOrAfter,
+  parseLicenceOption,
+  renewalDateFor,
+  type TermType,
+} from "@/lib/subscription-terms";
 
 interface Product {
   id: string;
@@ -240,6 +250,7 @@ export default function CustomerDetailPage() {
       microsoftSubId: sub.microsoftSubId || "",
       notes: sub.notes || "",
       termType: sub.termType,
+      billingFrequency: sub.billingFrequency,
       renewalDate: sub.renewalDate.slice(0, 10),
     });
     setSuccessMsg(null);
@@ -269,6 +280,7 @@ export default function CustomerDetailPage() {
           microsoftSubId: editValues.microsoftSubId || null,
           notes: editValues.notes || null,
           termType: editValues.termType,
+          billingFrequency: editValues.billingFrequency,
           ...(editValues.renewalDate && {
             renewalDate: editValues.renewalDate,
             termEndDate: editValues.renewalDate,
@@ -672,11 +684,20 @@ export default function CustomerDetailPage() {
 
                       <div className="text-right hidden sm:block">
                         <p className="text-xs text-slate-500">
-                          {sub.termType} &middot;{" "}
+                          {licenceOptionLabel(sub.termType, sub.billingFrequency)} &middot;{" "}
                           {sub.autoRenew ? "Auto-renew" : "No auto-renew"}
                         </p>
                         <p className="text-xs text-slate-500">
-                          Renews {formatDate(sub.renewalDate)}
+                          Renews{" "}
+                          {formatYmd(
+                            sub.autoRenew
+                              ? nextRenewalOnOrAfter(
+                                  sub.renewalDate.slice(0, 10),
+                                  sub.termType as TermType,
+                                  new Date().toISOString().slice(0, 10)
+                                )
+                              : sub.renewalDate.slice(0, 10)
+                          )}
                         </p>
                       </div>
 
@@ -785,21 +806,28 @@ export default function CustomerDetailPage() {
                         </div>
                         <div>
                           <label className="block text-xs font-medium text-slate-600 mb-1">
-                            Term
+                            Licence option
                           </label>
                           <select
-                            value={editValues.termType}
-                            onChange={(e) =>
-                              setEditValues((prev) => ({
-                                ...prev,
-                                termType: e.target.value,
-                              }))
-                            }
+                            value={licenceOptionValue(editValues.termType, editValues.billingFrequency)}
+                            onChange={(e) => {
+                              const option = parseLicenceOption(e.target.value);
+                              if (option) setEditValues((prev) => ({ ...prev, ...option }));
+                            }}
                             className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
                           >
-                            <option value="MONTHLY">Monthly</option>
-                            <option value="ANNUAL">Annual</option>
-                            <option value="THREE_YEAR">3 years</option>
+                            {LICENCE_OPTIONS.map((o) => (
+                              <option key={o.value} value={o.value}>
+                                {o.label}{o.hint ? ` (${o.hint})` : ""}
+                              </option>
+                            ))}
+                            {!LICENCE_OPTIONS.some(
+                              (o) => o.value === licenceOptionValue(editValues.termType, editValues.billingFrequency)
+                            ) && (
+                              <option value={licenceOptionValue(editValues.termType, editValues.billingFrequency)}>
+                                {licenceOptionLabel(editValues.termType, editValues.billingFrequency)}
+                              </option>
+                            )}
                           </select>
                         </div>
                         <div>
@@ -917,41 +945,29 @@ export default function CustomerDetailPage() {
                 )}
               </div>
 
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-sm font-medium text-slate-700 mb-1">
-                    Term Type
-                  </label>
-                  <select
-                    value={newSubForm.termType}
-                    onChange={(e) =>
-                      setNewSubForm((prev) => ({ ...prev, termType: e.target.value, renewalDate: "" }))
-                    }
-                    className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-                  >
-                    <option value="MONTHLY">Monthly</option>
-                    <option value="ANNUAL">Annual</option>
-                    <option value="THREE_YEAR">Three Year</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-slate-700 mb-1">
-                    Billing Frequency
-                  </label>
-                  <select
-                    value={newSubForm.billingFrequency}
-                    onChange={(e) =>
-                      setNewSubForm((prev) => ({
-                        ...prev,
-                        billingFrequency: e.target.value,
-                      }))
-                    }
-                    className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-                  >
-                    <option value="MONTHLY">Monthly</option>
-                    <option value="ANNUAL">Annual</option>
-                  </select>
-                </div>
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1">
+                  Licence option (as chosen on Crayon)
+                </label>
+                <select
+                  value={licenceOptionValue(newSubForm.termType, newSubForm.billingFrequency)}
+                  onChange={(e) => {
+                    const option = parseLicenceOption(e.target.value);
+                    if (option) setNewSubForm((prev) => ({ ...prev, ...option, renewalDate: "" }));
+                  }}
+                  className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                >
+                  {LICENCE_OPTIONS.map((o) => (
+                    <option key={o.value} value={o.value}>
+                      {o.label}{o.hint ? ` (${o.hint})` : ""}
+                    </option>
+                  ))}
+                </select>
+                {newSubForm.billingFrequency === "ANNUAL" && (
+                  <p className="mt-1 text-xs text-amber-700">
+                    Annual billing: Crayon invoices the year in advance, so the monthly pro-rata figures won&apos;t match its invoice.
+                  </p>
+                )}
               </div>
 
               <div className="grid grid-cols-2 gap-4">

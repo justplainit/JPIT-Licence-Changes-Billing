@@ -67,6 +67,94 @@ export function dayBefore(ymd: string): string {
   return ymdUTC(Date.UTC(y, m - 1, d - 1));
 }
 
+/**
+ * The next renewal on or after `today`. A stored renewal date only moves when
+ * someone edits it, so a month-to-month subscription's date from October is
+ * still "1 Nov" in December: step it forward a term at a time, keeping its day.
+ */
+export function nextRenewalOnOrAfter(renewal: string, termType: TermType, today: string): string {
+  const [y, m, d] = split(renewal);
+  const step = TERM_MONTHS[termType];
+  let candidate = renewal;
+  for (let k = 1; candidate < today && k < 1200; k++) {
+    const lastDay = new Date(Date.UTC(y, m - 1 + step * k + 1, 0)).getUTCDate();
+    candidate = ymdUTC(Date.UTC(y, m - 1 + step * k, Math.min(d, lastDay)));
+  }
+  return candidate;
+}
+
+// ---------------------------------------------------------------------------
+// Crayon licence options
+// ---------------------------------------------------------------------------
+
+export type BillingFrequency = "MONTHLY" | "ANNUAL";
+
+/**
+ * The licence options as Crayon offers them. Each is a commitment term plus
+ * how often Crayon invoices it. The app stores the two separately.
+ */
+export const LICENCE_OPTIONS: {
+  value: string;
+  label: string;
+  termType: TermType;
+  billingFrequency: BillingFrequency;
+  hint?: string;
+}[] = [
+  { value: "MONTHLY:MONTHLY", label: "Month to month", termType: "MONTHLY", billingFrequency: "MONTHLY" },
+  { value: "ANNUAL:MONTHLY", label: "Annual commit, monthly billing", termType: "ANNUAL", billingFrequency: "MONTHLY" },
+  {
+    value: "ANNUAL:ANNUAL",
+    label: "Annual commit, annual billing",
+    termType: "ANNUAL",
+    billingFrequency: "ANNUAL",
+    hint: "not used at JPIT",
+  },
+];
+
+/** The option for a stored term + billing frequency (a 3-year term is shown as-is). */
+export function licenceOptionValue(termType: string, billingFrequency: string): string {
+  return `${termType}:${billingFrequency}`;
+}
+
+export function licenceOptionLabel(termType: string, billingFrequency: string): string {
+  const option = LICENCE_OPTIONS.find((o) => o.value === licenceOptionValue(termType, billingFrequency));
+  if (option) return option.label;
+  if (termType === "MONTHLY") return "Month to month (billed annually?)";
+  const term = termType === "THREE_YEAR" ? "3-year commit" : "Annual commit";
+  return `${term}, ${billingFrequency === "ANNUAL" ? "annual" : "monthly"} billing`;
+}
+
+/** Split an option value back into term and billing frequency, or null if it isn't one. */
+export function parseLicenceOption(value: string): { termType: TermType; billingFrequency: BillingFrequency } | null {
+  const [termType, billingFrequency] = value.split(":");
+  if (!(termType in TERM_MONTHS)) return null;
+  if (billingFrequency !== "MONTHLY" && billingFrequency !== "ANNUAL") return null;
+  return { termType: termType as TermType, billingFrequency };
+}
+
+/** Why a term + billing frequency combination doesn't exist on Crayon, or null if it does. */
+export function licenceOptionProblem(termType: string, billingFrequency: string): string | null {
+  if (termType === "MONTHLY" && billingFrequency === "ANNUAL") {
+    return "A month-to-month subscription is always billed monthly. Choose annual billing only with an annual commit.";
+  }
+  return null;
+}
+
+/**
+ * Lines for a billing task on an annually billed subscription. Crayon invoices
+ * those once a year up front, and seats added mid-term for the rest of the
+ * year in one go, so the app's month-by-month figures don't match its invoice.
+ */
+export function annualBillingWarning(billingFrequency: string): string[] {
+  if (billingFrequency !== "ANNUAL") return [];
+  return [
+    ``,
+    `⚠ ANNUAL BILLING: Crayon invoices this subscription once a year in advance, and seats added`,
+    `mid-term for the rest of the year in one go. The figures above assume monthly billing —`,
+    `check them against Crayon's invoice before invoicing the customer.`,
+  ];
+}
+
 export function formatYmd(ymd: string): string {
   const [y, m, d] = split(ymd);
   return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString("en-ZA", {

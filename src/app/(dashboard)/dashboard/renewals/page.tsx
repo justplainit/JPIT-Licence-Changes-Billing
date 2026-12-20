@@ -9,6 +9,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { licenceOptionLabel, nextRenewalOnOrAfter, type TermType } from "@/lib/subscription-terms";
 
 interface Subscription {
   id: string;
@@ -44,9 +45,20 @@ export default function RenewalsPage() {
     try {
       const res = await fetch("/api/subscriptions?status=ACTIVE");
       if (res.ok) {
-        const data = await res.json();
+        const data: Subscription[] = await res.json();
+        // A stored renewal date only changes when edited, so a month-to-month
+        // subscription's would stay in the past: show its next renewal.
+        const today = new Date().toISOString().slice(0, 10);
+        const upcoming = data.map((s) =>
+          s.autoRenew
+            ? {
+                ...s,
+                renewalDate: nextRenewalOnOrAfter(s.renewalDate.slice(0, 10), s.termType as TermType, today),
+              }
+            : s
+        );
         setSubscriptions(
-          data.sort(
+          upcoming.sort(
             (a: Subscription, b: Subscription) =>
               new Date(a.renewalDate).getTime() -
               new Date(b.renewalDate).getTime()
@@ -339,7 +351,7 @@ export default function RenewalsPage() {
                               {sub.product.name}
                             </td>
                             <td className="px-4 py-3 text-sm text-gray-500">
-                              {sub.termType}
+                              {licenceOptionLabel(sub.termType, sub.billingFrequency)}
                             </td>
                             <td className="px-4 py-3 text-sm text-gray-500">
                               {sub.seatCount}

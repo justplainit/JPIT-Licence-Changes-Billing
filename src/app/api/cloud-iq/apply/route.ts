@@ -17,7 +17,7 @@ import {
 import { findAppliedChangeForNotification, notifiedMarker } from "@/lib/cloud-iq-dedupe";
 import { findOrCreateProductByName } from "@/lib/products";
 import { applyProductUpgrade } from "@/lib/product-upgrade";
-import { datePart, renewalDateProblem, TERM_LABELS } from "@/lib/subscription-terms";
+import { annualBillingWarning, datePart, licenceOptionLabel, licenceOptionProblem, renewalDateProblem, type BillingFrequency } from "@/lib/subscription-terms";
 import {
   applyReductionWithinPurchaseWindow,
   isWithinPurchaseWindow,
@@ -45,6 +45,7 @@ interface ApplyRequest {
   newProductName?: string;
   /** New subscription: the term and renewal date chosen at Create (YYYY-MM-DD). */
   termType?: "MONTHLY" | "ANNUAL" | "THREE_YEAR";
+  billingFrequency?: "MONTHLY" | "ANNUAL";
   renewalDate?: string;
 }
 
@@ -56,7 +57,7 @@ export async function POST(request: NextRequest) {
     }
 
     const body: ApplyRequest = await request.json();
-    const { subscriptionDbId, newQuantity, notificationTime, notificationEvent, notificationSubscriptionId, notificationChangedBy, applyType, customerId, productId, productName, newProductId, newProductName, termType, renewalDate: renewalDateInput } = body;
+    const { subscriptionDbId, newQuantity, notificationTime, notificationEvent, notificationSubscriptionId, notificationChangedBy, applyType, customerId, productId, productName, newProductId, newProductName, termType, billingFrequency: billingFrequencyInput, renewalDate: renewalDateInput } = body;
 
     // New subscriptions don't exist in the DB yet, so they have no
     // subscriptionDbId — the record is created below from customerId/productId.
@@ -356,6 +357,9 @@ export async function POST(request: NextRequest) {
           { status: 400 }
         );
       }
+      const billingFrequency: BillingFrequency = billingFrequencyInput === "ANNUAL" ? "ANNUAL" : "MONTHLY";
+      const optionProblem = licenceOptionProblem(termType, billingFrequency);
+      if (optionProblem) return NextResponse.json({ error: optionProblem }, { status: 400 });
       const startYmd = changeDateObj.toISOString().slice(0, 10);
       const renewalYmd = renewalDateInput ? datePart(renewalDateInput) : null;
       if (!renewalYmd) {
@@ -387,7 +391,7 @@ export async function POST(request: NextRequest) {
         const startDate = changeDateObj;
         const termEndDate = renewalDate;
         const renewalStr = format(renewalDate, "d MMMM yyyy");
-        const termLabel = TERM_LABELS[termType];
+        const termLabel = licenceOptionLabel(termType, billingFrequency);
 
         // Create the subscription
         const subscription = await tx.subscription.create({
@@ -395,7 +399,7 @@ export async function POST(request: NextRequest) {
             customerId,
             productId: product.id,
             termType,
-            billingFrequency: "MONTHLY",
+            billingFrequency,
             seatCount,
             startDate,
             renewalDate,
@@ -445,7 +449,7 @@ export async function POST(request: NextRequest) {
             previousSeatCount: 0,
             newSeatCount: seatCount,
             billingCurrency: currency,
-            notes: `Created from Cloud-iQ notification. ${termLabel} term, renews ${renewalStr}${isAligned ? " (end date aligned to calendar month)" : ""}. Event: ${notificationEvent}`,
+            notes: `Created from Cloud-iQ notification. ${termLabel}, renews ${renewalStr}${isAligned ? " (end date aligned to calendar month)" : ""}. Event: ${notificationEvent}`,
             createdById: session.user!.id!,
           },
         });
@@ -524,6 +528,7 @@ export async function POST(request: NextRequest) {
             `  Total: ${formatCurrency(proRata.perSeatProRata, currency)} × ${seatCount} = ${formatCurrency(proRata.totalAmount, currency)}`,
             ``,
             `Create this as a one-time invoice in Xero (NOT on the repeating invoice).`,
+            ...annualBillingWarning(billingFrequency),
             ...(isAligned
               ? []
               : [
@@ -579,7 +584,7 @@ export async function POST(request: NextRequest) {
             action: "CLOUD_IQ_APPLY_NEW_SUBSCRIPTION",
             entityType: "Subscription",
             entityId: subscription.id,
-            details: `Cloud-iQ: Created new subscription – ${product.name} (${seatCount} seats) for ${customer.name}. ${termLabel} term, renews ${renewalStr}${isAligned ? " (aligned)" : ""}. Pro rata: ${formatCurrency(proRata.totalAmount, currency)}. Event: ${notificationEvent}`,
+            details: `Cloud-iQ: Created new subscription – ${product.name} (${seatCount} seats) for ${customer.name}. ${termLabel}, renews ${renewalStr}${isAligned ? " (aligned)" : ""}. Pro rata: ${formatCurrency(proRata.totalAmount, currency)}. Event: ${notificationEvent}`,
             proRataAmount: proRata.totalAmount,
             sevenDayWindowOpen: true,
             xeroInstructionsGen: true,
@@ -788,6 +793,7 @@ export async function POST(request: NextRequest) {
             `  Total: ${formatCurrency(proRata.perSeatProRata, currency)} × ${additionalSeats} = ${formatCurrency(proRata.totalAmount, currency)}`,
             ``,
             `Create this as a one-time invoice in Xero (NOT on the repeating invoice).`,
+            ...annualBillingWarning(subscription.billingFrequency),
           ].join("\n"),
           productName: subscription.product.name,
           newMonthlyAmount: proRata.totalAmount,

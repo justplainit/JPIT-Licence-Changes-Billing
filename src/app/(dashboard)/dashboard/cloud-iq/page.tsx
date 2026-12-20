@@ -3,7 +3,17 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
-import { datePart, dayBefore, formatYmd, renewalDateFor, type TermType } from "@/lib/subscription-terms";
+import {
+  datePart,
+  dayBefore,
+  formatYmd,
+  LICENCE_OPTIONS,
+  licenceOptionValue,
+  parseLicenceOption,
+  renewalDateFor,
+  type BillingFrequency,
+  type TermType,
+} from "@/lib/subscription-terms";
 
 interface NotificationResult {
   notification: {
@@ -72,6 +82,7 @@ interface ApplyResult {
 
 interface NewSubTerms {
   termType: TermType | "";
+  billingFrequency: BillingFrequency;
   aligned: boolean;
   renewalDate: string; // YYYY-MM-DD
 }
@@ -95,11 +106,11 @@ export default function CloudIQPage() {
   const [newSubTerms, setNewSubTerms] = useState<Record<number, NewSubTerms>>({});
 
   const termsFor = (index: number): NewSubTerms =>
-    newSubTerms[index] ?? { termType: "", aligned: true, renewalDate: "" };
+    newSubTerms[index] ?? { termType: "", billingFrequency: "MONTHLY", aligned: true, renewalDate: "" };
 
   const updateTerms = (index: number, time: string, change: Partial<NewSubTerms>) => {
     setNewSubTerms((prev) => {
-      const next = { ...(prev[index] ?? { termType: "", aligned: true, renewalDate: "" }), ...change };
+      const next = { ...(prev[index] ?? { termType: "", billingFrequency: "MONTHLY", aligned: true, renewalDate: "" }), ...change };
       // Re-work the renewal date when the term or alignment changes; a date
       // typed in by hand is kept until then.
       if ((change.termType !== undefined || change.aligned !== undefined) && next.termType) {
@@ -194,7 +205,7 @@ export default function CloudIQPage() {
 
     const terms = termsFor(index);
     if (isNewSubscription && (!terms.termType || !terms.renewalDate)) {
-      toast.error("Choose the term and renewal date before creating the subscription.");
+      toast.error("Choose the licence option and renewal date before creating the subscription.");
       return;
     }
 
@@ -229,6 +240,7 @@ export default function CloudIQPage() {
             productId: result.match.productId,
             ...(!result.match.productId && { productName: result.match.productName }),
             termType: terms.termType,
+            billingFrequency: terms.billingFrequency,
             renewalDate: terms.renewalDate,
           }),
           ...(productChange && (productChange.toProductId
@@ -602,20 +614,25 @@ export default function CloudIQPage() {
                         return (
                           <div className="mt-3 border-t border-emerald-200 pt-3 space-y-2">
                             <p className="text-xs font-semibold text-slate-700">
-                              Term and renewal date (as chosen on Crayon)
+                              Licence option and renewal date (as chosen on Crayon)
                             </p>
                             <div className="flex flex-wrap items-end gap-3">
                               <label className="text-xs text-slate-500">
-                                Term
+                                Licence option
                                 <select
-                                  value={terms.termType}
-                                  onChange={(e) => updateTerms(index, time, { termType: e.target.value as TermType })}
+                                  value={terms.termType ? licenceOptionValue(terms.termType, terms.billingFrequency) : ""}
+                                  onChange={(e) => {
+                                    const option = parseLicenceOption(e.target.value);
+                                    if (option) updateTerms(index, time, option);
+                                  }}
                                   className={`mt-1 block rounded-md border px-2 py-1.5 text-sm text-slate-900 ${terms.termType ? "border-slate-300" : "border-amber-400 bg-amber-50"}`}
                                 >
-                                  <option value="" disabled>Choose term…</option>
-                                  <option value="MONTHLY">Monthly</option>
-                                  <option value="ANNUAL">Annual (1 year)</option>
-                                  <option value="THREE_YEAR">3 years</option>
+                                  <option value="" disabled>Choose licence option…</option>
+                                  {LICENCE_OPTIONS.map((o) => (
+                                    <option key={o.value} value={o.value}>
+                                      {o.label}{o.hint ? ` (${o.hint})` : ""}
+                                    </option>
+                                  ))}
                                 </select>
                               </label>
                               <label className="text-xs text-slate-500">
@@ -644,9 +661,14 @@ export default function CloudIQPage() {
                                 {!terms.renewalDate.endsWith("-01") && (
                                   <span className="text-amber-700"> — not on the 1st: billing won&apos;t follow the calendar month</span>
                                 )}
+                                {terms.billingFrequency === "ANNUAL" && (
+                                  <span className="block text-amber-700">
+                                    Annual billing: Crayon invoices the year in advance, so the monthly pro-rata figures won&apos;t match its invoice.
+                                  </span>
+                                )}
                               </p>
                             ) : (
-                              <p className="text-xs text-amber-700">Choose the term to work out the renewal date.</p>
+                              <p className="text-xs text-amber-700">Choose the licence option to work out the renewal date.</p>
                             )}
                           </div>
                         );
